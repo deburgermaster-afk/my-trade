@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/binance_api.dart';
+import '../engine/intel.dart';
 import '../engine/risk.dart';
 import '../engine/signal_engine.dart';
 import '../models.dart';
@@ -46,6 +47,11 @@ class AppState extends ChangeNotifier {
   Regime? regime;
   Suggestion? suggestion;
   List<SignalMarker> markers = [];
+  IntelData intel = IntelData();
+  Levels? levels;
+  List<(String, String, String, DateTime)> _rawNews = [];
+  int _newsAt = 0;
+  Timer? _intelTimer;
   double fundingRate = 0, markPrice = 0, change24 = 0, quoteVol = 0;
   Map<String, SymbolRules> rulesMap = {};
   bool loading = false;
@@ -88,6 +94,7 @@ class AppState extends ChangeNotifier {
     _wsSub?.cancel();
     _pollTimer?.cancel();
     _bgTimer?.cancel();
+    _intelTimer?.cancel();
     _recalcDebounce?.cancel();
     super.dispose();
   }
@@ -226,8 +233,17 @@ class AppState extends ChangeNotifier {
         quoteVol = qv;
       } catch (_) {}
       if (seq != _loadSeq) return;
+      intel = IntelData()
+        ..news = intel.news
+        ..fearGreed = intel.fearGreed
+        ..fearGreedLabel = intel.fearGreedLabel;
       _recompute();
       _startStream(seq);
+      _loadIntel(seq); // fills in flow/derivatives/news, then redraws
+      _intelTimer?.cancel();
+      _intelTimer = Timer.periodic(
+          Duration(seconds: mode == TradeMode.scalp ? 60 : 300),
+          (_) => _loadIntel(seq));
     } catch (e) {
       if (seq == _loadSeq) error = _friendly(e);
     } finally {
@@ -238,17 +254,79 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  String get base => symbol.replaceAll('USDT', '');
+
+  Future<void> _loadIntel(int seq) async {
+    final period = mode == TradeMode.scalp ? '5m' : '1h';
+    final d = intel;
+    Future<void> safe(Future<void> Function() f) async {
+      try {
+        await f();
+      } catch (_) {}
+    }
+
+    await Future.wait([
+      safe(() async => d.openInterest =
+          await api.openInterestHist(symbol, period, limit: 30)),
+      safe(() async => d.globalLs =
+          await api.ratio('globalLongShortAccountRatio', symbol, period)),
+      safe(() async => d.topLs =
+          await api.ratio('topLongShortPositionRatio', symbol, period)),
+      safe(() async =>
+          d.takerLs = await api.ratio('takerlongshortRatio', symbol, period)),
+      safe(() async {
+        final (b, a) = await api.depth(symbol);
+        d.bids = b;
+        d.asks = a;
+      }),
+      safe(() async {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (now - _newsAt > 10 * 60 * 1000 || _rawNews.isEmpty) {
+          final (v, l) = await BinanceApi.fearGreed();
+          d.fearGreed = v;
+          d.fearGreedLabel = l;
+          final raw = await BinanceApi.headlines();
+          if (raw.isNotEmpty) {
+            _rawNews = raw;
+            _newsAt = now;
+          }
+        }
+      }),
+    ]);
+    if (seq != _loadSeq) return;
+    if (d.fearGreed == null && intel.fearGreed != null) {
+      d.fearGreed = intel.fearGreed;
+    }
+    d.news = IntelEngine.scoreNews(_rawNews, base);
+    d.fetchedAt = DateTime.now().millisecondsSinceEpoch;
+    intel = d;
+    _recompute();
+    notifyListeners();
+  }
+
   void _recompute() {
-    if (candles.length < 50) return;
+    if (candles.length < 60) return;
     pack = IndicatorPack.build(candles, mode);
     final h = htfPack;
     regime = h == null ? null : RegimeEngine.compute(h, fundingRate);
+    final atrNow = pack!.atr.last.isNaN ? lastPrice * 0.003 : pack!.atr.last;
+    levels = IntelEngine.levels(candles, atrNow);
+    final factors = IntelEngine.analyse(
+      c: candles,
+      rsi: pack!.rsi,
+      atr: pack!.atr,
+      d: intel,
+      lv: levels!,
+      base: base,
+    );
     final eng = SignalEngine(
       mode: mode,
       ltf: pack!,
       htf: h,
       fundingRate: fundingRate,
       regime: regime,
+      factors: factors,
+      levels: levels,
     );
     suggestion = eng.suggest();
     markers = eng.markers();

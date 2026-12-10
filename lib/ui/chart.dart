@@ -289,6 +289,31 @@ class _ChartPainter extends CustomPainter {
     }
     canvas.restore();
 
+    // ---- support / resistance from swing clusters ----
+    final lvs = state.levels;
+    if (lvs != null) {
+      var k = 1;
+      for (final v in lvs.supports) {
+        if (v > lo && v < hi) {
+          _dashed(canvas, Offset(0, y(v)), Offset(chartW, y(v)),
+              C.blue.withValues(alpha: 0.7), 1);
+          _text(canvas, 'S$k ${v.toStringAsFixed(dec)}', Offset(6, y(v) - 15),
+              C.blue, 10.5);
+        }
+        k++;
+      }
+      k = 1;
+      for (final v in lvs.resistances) {
+        if (v > lo && v < hi) {
+          _dashed(canvas, Offset(0, y(v)), Offset(chartW, y(v)),
+              C.purple.withValues(alpha: 0.7), 1);
+          _text(canvas, 'R$k ${v.toStringAsFixed(dec)}', Offset(6, y(v) - 15),
+              C.purple, 10.5);
+        }
+        k++;
+      }
+    }
+
     // ---- level lines with right-side tags ----
     for (final l in levels) {
       final yy = y(l.$1);

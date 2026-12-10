@@ -9,10 +9,11 @@ enum Bias { long, short, wait }
 class Candle {
   final int openTime;
   final double open, high, low, close, volume;
+  final double takerBuy; // taker buy base volume (aggressive buyers)
   final bool closed;
   const Candle(this.openTime, this.open, this.high, this.low, this.close,
       this.volume,
-      {this.closed = true});
+      {this.closed = true, this.takerBuy = double.nan});
 
   factory Candle.fromRest(List<dynamic> k) => Candle(
         (k[0] as num).toInt(),
@@ -21,6 +22,7 @@ class Candle {
         double.parse(k[3].toString()),
         double.parse(k[4].toString()),
         double.parse(k[5].toString()),
+        takerBuy: k.length > 9 ? double.parse(k[9].toString()) : double.nan,
       );
 
   factory Candle.fromWs(Map<String, dynamic> k) => Candle(
@@ -31,6 +33,7 @@ class Candle {
         double.parse(k['c'].toString()),
         double.parse(k['v'].toString()),
         closed: k['x'] == true,
+        takerBuy: double.tryParse('${k['V']}') ?? double.nan,
       );
 }
 
@@ -64,6 +67,24 @@ class SymbolRules {
   }
 }
 
+/// One scored piece of evidence (port of edge-signal-aggregator idea).
+class Factor {
+  final String group; // Flow, Derivatives, Order book, Sentiment, Structure
+  final String name;
+  final int points; // + bullish, - bearish, 0 info
+  final String detail;
+  const Factor(this.group, this.name, this.points, this.detail);
+}
+
+class NewsItem {
+  final String title, link, source;
+  final DateTime time;
+  final int sentiment; // + bullish, - bearish
+  final bool relevant; // mentions this coin
+  const NewsItem(this.title, this.link, this.source, this.time, this.sentiment,
+      this.relevant);
+}
+
 /// One suggestion produced by the signal engine.
 class Suggestion {
   final Bias bias;
@@ -72,7 +93,17 @@ class Suggestion {
   final double entry, stop, tp1, tp2;
   final List<String> reasons;
   final List<String> warnings;
+  final int techScore, intelScore;
+  final List<Factor> factors;
+  final List<double> supports, resistances;
+  final String verdict;
   const Suggestion({
+    this.techScore = 0,
+    this.intelScore = 0,
+    this.factors = const [],
+    this.supports = const [],
+    this.resistances = const [],
+    this.verdict = '',
     required this.bias,
     required this.score,
     required this.confidence,

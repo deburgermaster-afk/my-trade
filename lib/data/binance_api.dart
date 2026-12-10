@@ -106,6 +106,83 @@ class BinanceApi {
     return out;
   }
 
+  // ---------------- derivatives & flow data ----------------
+
+  /// Open interest history: list of (timestamp, OI value in USDT).
+  Future<List<(int, double)>> openInterestHist(String symbol, String period,
+      {int limit = 30}) async {
+    final d = await _get('/futures/data/openInterestHist',
+        {'symbol': symbol, 'period': period, 'limit': '$limit'}) as List;
+    return [
+      for (final e in d)
+        (
+          (e['timestamp'] as num).toInt(),
+          double.parse(e['sumOpenInterestValue'].toString())
+        )
+    ];
+  }
+
+  /// Latest long/short ratio. kind: globalLongShortAccountRatio,
+  /// topLongShortPositionRatio or takerlongshortRatio.
+  Future<List<double>> ratio(String kind, String symbol, String period,
+      {int limit = 6}) async {
+    final d = await _get('/futures/data/$kind',
+        {'symbol': symbol, 'period': period, 'limit': '$limit'}) as List;
+    return [
+      for (final e in d)
+        double.parse((e['longShortRatio'] ?? e['buySellRatio']).toString())
+    ];
+  }
+
+  /// Order book: (bids, asks) as lists of (price, qty).
+  Future<(List<(double, double)>, List<(double, double)>)> depth(String symbol,
+      {int limit = 500}) async {
+    final d = await _get('/fapi/v1/depth', {'symbol': symbol, 'limit': '$limit'})
+        as Map<String, dynamic>;
+    List<(double, double)> side(List l) => [
+          for (final e in l)
+            (double.parse(e[0].toString()), double.parse(e[1].toString()))
+        ];
+    return (side(d['bids'] as List), side(d['asks'] as List));
+  }
+
+  // ---------------- sentiment (non-Binance, CORS-friendly) ----------------
+
+  /// Crypto Fear & Greed index: (value 0-100, label).
+  static Future<(int, String)> fearGreed() async {
+    final r = await http
+        .get(Uri.parse('https://api.alternative.me/fng/?limit=1'))
+        .timeout(const Duration(seconds: 10));
+    final d = (jsonDecode(r.body)['data'] as List).first;
+    return (int.parse(d['value'].toString()), d['value_classification'].toString());
+  }
+
+  /// Headlines from CoinDesk + Cointelegraph RSS (via rss2json).
+  static Future<List<(String, String, String, DateTime)>> headlines() async {
+    const feeds = {
+      'CoinDesk': 'https://www.coindesk.com/arc/outboundfeeds/rss/',
+      'Cointelegraph': 'https://cointelegraph.com/rss',
+    };
+    final out = <(String, String, String, DateTime)>[];
+    for (final f in feeds.entries) {
+      try {
+        final r = await http
+            .get(Uri.parse('https://api.rss2json.com/v1/api.json')
+                .replace(queryParameters: {'rss_url': f.value}))
+            .timeout(const Duration(seconds: 10));
+        final items = (jsonDecode(r.body)['items'] as List?) ?? [];
+        for (final i in items) {
+          final t = DateTime.tryParse(
+                  '${i['pubDate']}'.replaceFirst(' ', 'T') + 'Z') ??
+              DateTime.now().toUtc();
+          out.add(('${i['title']}', '${i['link']}', f.key, t));
+        }
+      } catch (_) {}
+    }
+    out.sort((a, b) => b.$4.compareTo(a.$4));
+    return out;
+  }
+
   /// Live kline stream. Caller cancels the subscription to close it.
   Stream<Candle> klineStream(String symbol, String interval) {
     final ch = WebSocketChannel.connect(

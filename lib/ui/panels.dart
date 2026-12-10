@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../engine/risk.dart';
 import '../models.dart';
@@ -206,6 +208,26 @@ class SignalPanel extends StatelessWidget {
               '${state.symbol} · ${state.interval} · ${state.mode.name} · updated ${age}s ago',
               style: mono(12, color: C.dim)),
         ),
+        if (s.verdict.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: col, width: 4)),
+                color: col.withValues(alpha: 0.07)),
+            child: Text(s.verdict,
+                style: const TextStyle(fontSize: 14.5, height: 1.45)),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Row(children: [
+            _ScoreChip('Chart', s.techScore),
+            const SizedBox(width: 18),
+            _ScoreChip('Intel', s.intelScore),
+            const SizedBox(width: 18),
+            _ScoreChip('Final', s.score),
+          ]),
+        ),
         SectionTitle(s.bias == Bias.wait
             ? 'LEVELS IF IT TRIGGERS (${s.score >= 0 ? 'LONG' : 'SHORT'} SIDE)'
             : 'PLAN'),
@@ -226,14 +248,45 @@ class SignalPanel extends StatelessWidget {
             onTap: () => onUse(s.bias),
           ),
         ],
-        const SectionTitle('WHY'),
+        const SectionTitle('CHART (technical)'),
         for (final r in s.reasons) Bullet(r),
+        for (final g in const [
+          'Flow',
+          'Derivatives',
+          'Order book',
+          'Structure',
+          'Sentiment'
+        ])
+          if (s.factors.any((f) => f.group == g)) ...[
+            SectionTitle(switch (g) {
+              'Flow' => 'ACCUMULATION / DISTRIBUTION',
+              'Derivatives' => 'FUTURES POSITIONING',
+              'Order book' => 'ORDER BOOK',
+              'Structure' => 'STRUCTURE & PATTERNS',
+              _ => 'SENTIMENT & NEWS',
+            }),
+            for (final f in s.factors.where((f) => f.group == g))
+              _FactorRow(f),
+          ],
+        if (s.supports.isNotEmpty || s.resistances.isNotEmpty) ...[
+          const SectionTitle('KEY LEVELS'),
+          for (var i = 0; i < s.resistances.length; i++)
+            KV('Resistance R${i + 1}', s.resistances[i].toStringAsFixed(dec),
+                color: C.purple, sub: pct(s.entry, s.resistances[i])),
+          for (var i = 0; i < s.supports.length; i++)
+            KV('Support S${i + 1}', s.supports[i].toStringAsFixed(dec),
+                color: C.blue, sub: pct(s.entry, s.supports[i])),
+        ],
         if (s.warnings.isNotEmpty) const SectionTitle('WATCH OUT'),
         for (final w in s.warnings) Bullet(w, color: C.accent),
         if (rg != null) ...[
           SectionTitle('MARKET REGIME · ${rg.zone}  ${rg.score}/100'),
           for (final e in rg.components.entries)
             _Meter(label: e.key, value: e.value),
+        ],
+        if (state.intel.news.isNotEmpty) ...[
+          const SectionTitle('LATEST HEADLINES'),
+          for (final n in state.intel.news.take(12)) _NewsRow(n),
         ],
         const Padding(
           padding: EdgeInsets.fromLTRB(16, 20, 16, 0),
@@ -285,6 +338,91 @@ class _Meter extends StatelessWidget {
             child: Text('$value',
                 textAlign: TextAlign.right, style: mono(14, color: col))),
       ]),
+    );
+  }
+}
+
+class _ScoreChip extends StatelessWidget {
+  final String label;
+  final int v;
+  const _ScoreChip(this.label, this.v);
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(color: C.dim, fontSize: 12)),
+          Text('${v > 0 ? '+' : ''}$v',
+              style: mono(18,
+                  color: v > 0
+                      ? C.up
+                      : v < 0
+                          ? C.down
+                          : C.dim,
+                  w: FontWeight.w700)),
+        ],
+      );
+}
+
+class _FactorRow extends StatelessWidget {
+  final Factor f;
+  const _FactorRow(this.f);
+  @override
+  Widget build(BuildContext context) {
+    final col = f.points > 0
+        ? C.up
+        : f.points < 0
+            ? C.down
+            : C.dim;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: 40,
+          child: Text(f.points == 0 ? '·' : '${f.points > 0 ? '+' : ''}${f.points}',
+              style: mono(14, color: col, w: FontWeight.w700)),
+        ),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(f.name, style: TextStyle(color: col == C.dim ? C.text : col, fontSize: 14.5, fontWeight: FontWeight.w600)),
+            Text(f.detail, style: const TextStyle(color: C.dim, fontSize: 13, height: 1.35)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _NewsRow extends StatelessWidget {
+  final NewsItem n;
+  const _NewsRow(this.n);
+  @override
+  Widget build(BuildContext context) {
+    final col = n.sentiment > 0
+        ? C.up
+        : n.sentiment < 0
+            ? C.down
+            : C.dim;
+    final ago = DateTime.now().toUtc().difference(n.time);
+    final when = ago.inMinutes < 60 ? '${ago.inMinutes}m' : '${ago.inHours}h';
+    return InkWell(
+      onTap: () => launchUrl(Uri.parse(n.link), mode: LaunchMode.externalApplication),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: kTap),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 6, right: 10),
+            child: Container(width: 6, height: 6, color: col),
+          ),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(n.title, style: TextStyle(fontSize: 14, color: n.relevant ? C.text : C.dim)),
+              Text('${n.source} · $when ago${n.relevant ? ' · about this coin' : ''}',
+                  style: const TextStyle(color: C.dim, fontSize: 12)),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -1007,6 +1145,224 @@ class _SettingsPanelState extends State<SettingsPanel> {
             'Keys are stored only in this browser (local storage). Create a key '
             'with Futures trading on and Withdrawals off, and restrict it to '
             'your IP. Anyone with access to this browser profile can read them.',
+            style: TextStyle(color: C.dim, fontSize: 12.5, height: 1.4),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SETUP — exactly what to enter in the Binance Futures app
+// ---------------------------------------------------------------------------
+
+class SetupPanel extends StatefulWidget {
+  final AppState state;
+  const SetupPanel({super.key, required this.state});
+  @override
+  State<SetupPanel> createState() => _SetupPanelState();
+}
+
+class _SetupPanelState extends State<SetupPanel> {
+  Bias? override;
+  bool limitEntry = false;
+
+  void _copy(String v) {
+    Clipboard.setData(ClipboardData(text: v));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Copied $v'), duration: const Duration(seconds: 1)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.state;
+    final sug = s.suggestion;
+    if (sug == null) {
+      return const Center(
+          child: Text('Waiting for data…', style: TextStyle(color: C.dim)));
+    }
+    final dec = s.decimals;
+    final r = s.rules;
+    final noEdge = sug.bias == Bias.wait;
+    final side = override ??
+        (noEdge ? (sug.score >= 0 ? Bias.long : Bias.short) : sug.bias);
+    final long = side == Bias.long;
+    final entry = sug.entry;
+    final dist = sug.riskPerUnit;
+    final stop = r.roundPrice(long ? entry - dist : entry + dist);
+    final (t1, t2) = s.targetsFor(side, entry, stop);
+    final tp1 = r.roundPrice(t1), tp2 = r.roundPrice(t2);
+    final size = s.sizeFor(side);
+    final qty = size.sized ? size.qty : 0.0;
+    final half = r.roundQty(qty / 2);
+    final qs = qty.toStringAsFixed(r.qtyDecimals);
+    final hs = half.toStringAsFixed(r.qtyDecimals);
+    final base = s.base;
+    final rewardTp1 = (tp1 - entry).abs() * half;
+    final rewardTp2 = (tp2 - entry).abs() * (qty - half);
+    final fees = entry * qty * 0.0005 * 2;
+    final br = s.breaker;
+    final col = long ? C.up : C.down;
+    final word = long ? 'LONG' : 'SHORT';
+    final timeout = s.mode == TradeMode.scalp
+        ? '${s.risk.scalpTimeoutMin} minutes'
+        : '${s.risk.swingTimeoutHours} hours';
+
+    Widget step(int n, String title, String value,
+        {String? note, bool copy = true, Color? color}) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+        decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: C.line, width: 0.6))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+              width: 30,
+              child: Text('$n', style: mono(15, color: C.accent, w: FontWeight.w700))),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(color: C.dim, fontSize: 13)),
+              const SizedBox(height: 2),
+              Text(value,
+                  style: mono(17, color: color ?? C.text, w: FontWeight.w700)),
+              if (note != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(note,
+                      style: const TextStyle(color: C.dim, fontSize: 12.5, height: 1.35)),
+                ),
+            ]),
+          ),
+          if (copy)
+            SizedBox(
+              width: kTap,
+              height: kTap,
+              child: IconButton(
+                tooltip: 'Copy',
+                icon: const Icon(Icons.copy, size: 20, color: C.dim),
+                onPressed: () => _copy(value.split(' ').first),
+              ),
+            ),
+        ]),
+      );
+    }
+
+    final plan = StringBuffer()
+      ..writeln('${s.symbol} Perpetual — $word (${s.mode.name}, ${s.interval})')
+      ..writeln('Margin: Isolated · Leverage: ${s.risk.leverage}x · One-way mode')
+      ..writeln(limitEntry
+          ? 'Entry: LIMIT ${entry.toStringAsFixed(dec)}'
+          : 'Entry: MARKET (~${entry.toStringAsFixed(dec)})')
+      ..writeln('Size: $qs $base (≈${fmtUsd(size.notional)}, margin ${fmtUsd(size.margin)})')
+      ..writeln('Stop loss: ${stop.toStringAsFixed(dec)} (Mark price)')
+      ..writeln('Take profit 1: ${tp1.toStringAsFixed(dec)} for $hs $base (reduce-only)')
+      ..writeln('Take profit 2: ${tp2.toStringAsFixed(dec)} for the rest')
+      ..writeln('After TP1: move stop to ${entry.toStringAsFixed(dec)} (breakeven)')
+      ..writeln('Time stop: close if not +0.5R after $timeout')
+      ..writeln('Risk ${fmtUsd(size.riskUsd)} · fees ≈${fmtUsd(fees)}');
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 30),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+          child: Text('What to enter in Binance → Futures → USDⓈ-M',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        ),
+        if (noEdge && override == null)
+          Bullet('The signal says WAIT. This is the ${word.toLowerCase()} plan if '
+              'you still want in — better to wait for LONG or SHORT.', color: C.accent),
+        if (br.state != BreakerState.allowed) Bullet(br.message, color: C.down),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Row(children: [
+            Expanded(
+              child: _SideButton(
+                  label: 'LONG',
+                  color: C.up,
+                  selected: long,
+                  onTap: () => setState(() => override = Bias.long)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _SideButton(
+                  label: 'SHORT',
+                  color: C.down,
+                  selected: !long,
+                  onTap: () => setState(() => override = Bias.short)),
+            ),
+          ]),
+        ),
+        _Check(
+            label: 'Use a limit order at entry (cheaper fees, may not fill)',
+            value: limitEntry,
+            onChanged: (v) => setState(() => limitEntry = v)),
+        const SectionTitle('BEFORE YOU ORDER'),
+        step(1, 'Contract', '${s.symbol} Perpetual',
+            note: 'Futures tab → USDⓈ-M → search $base'),
+        step(2, 'Margin mode', 'Isolated',
+            copy: false,
+            note: 'Tap "Cross" at the top of the order panel → Isolated. '
+                'Limits the loss to this trade\'s margin.'),
+        step(3, 'Leverage', '${s.risk.leverage}x',
+            note: 'Tap the leverage button (e.g. 20x) and slide to ${s.risk.leverage}x'),
+        step(4, 'Position mode', 'One-way',
+            copy: false,
+            note: '⋯ → Preferences → Position mode → One-way (only once)'),
+        const SectionTitle('THE ORDER'),
+        step(5, 'Order type', limitEntry ? 'Limit' : 'Market', copy: false),
+        if (limitEntry)
+          step(6, 'Price', entry.toStringAsFixed(dec),
+              note: 'Cancel it if it hasn\'t filled within a few candles'),
+        step(limitEntry ? 7 : 6, 'Size (switch the unit to $base)', '$qs $base',
+            note: size.sized
+                ? '≈ ${fmtUsd(size.notional)} position · ${fmtUsd(size.margin)} margin · '
+                    'risks ${fmtUsd(size.riskUsd)} (${size.riskPct.toStringAsFixed(2)}%)'
+                : size.noTradeReason),
+        step(limitEntry ? 8 : 7, 'Tick TP/SL → Stop loss (trigger: Mark)',
+            stop.toStringAsFixed(dec),
+            color: C.down, note: '${pct(entry, stop)} from entry · Market execution'),
+        step(limitEntry ? 9 : 8, 'Tick TP/SL → Take profit (trigger: Mark)',
+            tp2.toStringAsFixed(dec),
+            color: C.up, note: '${pct(entry, tp2)} · this closes the remainder'),
+        step(limitEntry ? 10 : 9, 'Press', long ? 'Buy / Long' : 'Sell / Short',
+            copy: false, color: col),
+        const SectionTitle('RIGHT AFTER IT FILLS'),
+        step(limitEntry ? 11 : 10, 'Positions → TP/SL → Partial position · TP1 price',
+            tp1.toStringAsFixed(dec),
+            color: C.up, note: 'Quantity $hs $base (half) · ${pct(entry, tp1)}'),
+        step(limitEntry ? 12 : 11, 'Partial TP quantity', '$hs $base'),
+        const SectionTitle('MANAGING THE TRADE'),
+        step(limitEntry ? 13 : 12, 'When TP1 fills, edit stop loss to',
+            entry.toStringAsFixed(dec),
+            note: 'Breakeven — the rest of the trade is now free'),
+        step(limitEntry ? 14 : 13, 'Time stop', 'Close if not +0.5R after $timeout',
+            copy: false, note: 'Stale trades usually turn into losers'),
+        step(limitEntry ? 15 : 14, 'Get out early if',
+            long ? 'A candle closes below ${stop.toStringAsFixed(dec)}' : 'A candle closes above ${stop.toStringAsFixed(dec)}',
+            copy: false,
+            note: 'Or the signal flips to ${long ? 'SHORT' : 'LONG'} with high confidence'),
+        const SectionTitle('THE NUMBERS'),
+        KV('Risk if stopped', fmtUsd(size.riskUsd), color: C.down),
+        KV('Profit at TP1 (half)', fmtUsd(rewardTp1), color: C.up),
+        KV('Profit at TP2 (rest)', fmtUsd(rewardTp2), color: C.up),
+        KV('Round-trip fees ≈', fmtUsd(fees), color: C.dim),
+        KV('Est. liquidation', size.liqPrice.toStringAsFixed(dec), color: C.dim),
+        if (sug.warnings.isNotEmpty) ...[
+          const SectionTitle('THINK TWICE'),
+          for (final w in sug.warnings) Bullet(w, color: C.accent),
+        ],
+        const SizedBox(height: 10),
+        BigButton('COPY WHOLE PLAN', color: C.accent, onTap: () {
+          Clipboard.setData(ClipboardData(text: plan.toString()));
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Plan copied')));
+        }),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text(
+            'Menu names can differ slightly between Binance app versions. '
+            'Prices move — re-check the entry before you press.',
             style: TextStyle(color: C.dim, fontSize: 12.5, height: 1.4),
           ),
         ),

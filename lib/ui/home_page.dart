@@ -18,11 +18,11 @@ class _HomePageState extends State<HomePage> {
   int tab = 0;
   Bias? presetSide;
 
-  static const tabs = ['SIGNAL', 'TRADE', 'POSITIONS', 'JOURNAL', 'SETTINGS'];
+  static const tabs = ['SIGNAL', 'SETUP', 'TRADE', 'POSITIONS', 'JOURNAL', 'SETTINGS'];
 
   void goTrade(Bias side) => setState(() {
         presetSide = side;
-        tab = 1;
+        tab = 2;
       });
 
   @override
@@ -316,7 +316,7 @@ class _Panel extends StatelessWidget {
           children: [
             for (var i = 0; i < _HomePageState.tabs.length; i++)
               TapText(
-                label: i == 2 && n > 0
+                label: i == 3 && n > 0
                     ? '${_HomePageState.tabs[i]} ($n)'
                     : _HomePageState.tabs[i],
                 selected: i == tab,
@@ -329,12 +329,13 @@ class _Panel extends StatelessWidget {
       Expanded(
         child: switch (tab) {
           0 => SignalPanel(state: state, onUse: onUseSignal),
-          1 => TradePanel(
+          1 => SetupPanel(state: state),
+          2 => TradePanel(
               key: ValueKey('trade-$presetSide-${state.symbol}'),
               state: state,
               preset: presetSide),
-          2 => PositionsPanel(state: state),
-          3 => JournalPanel(state: state),
+          3 => PositionsPanel(state: state),
+          4 => JournalPanel(state: state),
           _ => SettingsPanel(state: state),
         },
       ),

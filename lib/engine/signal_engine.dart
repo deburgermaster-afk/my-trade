@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models.dart';
 import 'indicators.dart';
+import 'intel.dart';
 
 /// Precomputed indicator arrays for one candle series.
 class IndicatorPack {
@@ -74,6 +75,8 @@ class SignalEngine {
   final IndicatorPack? htf;
   final double fundingRate;
   final Regime? regime;
+  final List<Factor> factors;
+  final Levels? levels;
 
   SignalEngine({
     required this.mode,
@@ -81,6 +84,8 @@ class SignalEngine {
     this.htf,
     this.fundingRate = 0,
     this.regime,
+    this.factors = const [],
+    this.levels,
   });
 
   int _htfIndexFor(int openTime) {
@@ -252,7 +257,11 @@ class SignalEngine {
   Suggestion suggest() {
     final c = ltf.candles;
     final i = c.length - 1;
-    final (score, reasons, warns) = scoreAt(i, explain: true);
+    final (tech, reasons, warns) = scoreAt(i, explain: true);
+    final intel = factors.fold<int>(0, (a, f) => a + f.points).clamp(-45, 45).toInt();
+    final score = factors.isEmpty
+        ? tech
+        : (tech * 0.65 + intel).round().clamp(-100, 100).toInt();
     var bias = _biasFor(score);
     final close = c[i].close;
     final atr = ltf.atr[i].isNaN ? close * 0.003 : ltf.atr[i];
@@ -274,9 +283,35 @@ class SignalEngine {
     double stopDist = atr * atrMult;
     final swingDist = dirLong ? close - swingLo : swingHi - close;
     if (swingDist > stopDist) stopDist = math.min(swingDist, atr * 3);
+    // Prefer just beyond the nearest support/resistance if it is close by.
+    final lv = levels;
+    if (lv != null) {
+      final key = dirLong
+          ? (lv.supports.isEmpty ? null : lv.supports.first)
+          : (lv.resistances.isEmpty ? null : lv.resistances.first);
+      if (key != null) {
+        final d = (close - key).abs() + atr * 0.25;
+        if (d >= atr * 0.8 && d <= atr * 3) {
+          stopDist = d;
+          reasons.add('Stop placed beyond ${dirLong ? 'support' : 'resistance'} '
+              '${key.toStringAsFixed(2)}');
+        }
+      }
+    }
     final stop = dirLong ? close - stopDist : close + stopDist;
     final tp1 = dirLong ? close + stopDist * r1 : close - stopDist * r1;
     final tp2 = dirLong ? close + stopDist * r2 : close - stopDist * r2;
+
+    if (lv != null) {
+      final block = dirLong
+          ? (lv.resistances.isEmpty ? null : lv.resistances.first)
+          : (lv.supports.isEmpty ? null : lv.supports.first);
+      if (block != null &&
+          ((dirLong && block < tp1) || (!dirLong && block > tp1))) {
+        warns.add('${dirLong ? 'Resistance' : 'Support'} at '
+            '${block.toStringAsFixed(2)} sits before TP1 — price may stall there');
+      }
+    }
 
     // Fee check: taker ~0.05% each side.
     final stopPct = stopDist / close * 100;
@@ -312,6 +347,12 @@ class SignalEngine {
       tp2: tp2,
       reasons: reasons,
       warnings: warns,
+      techScore: tech,
+      intelScore: intel,
+      factors: factors,
+      supports: lv?.supports ?? const [],
+      resistances: lv?.resistances ?? const [],
+      verdict: IntelEngine.verdict(bias, tech, intel, factors),
     );
   }
 }
