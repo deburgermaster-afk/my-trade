@@ -1,0 +1,11 @@
+{
+  // Cloudflare Workers deploy: serves the Flutter build as static assets and
+  // proxies /live/* and /testnet/* to Binance futures (no CORS issues).
+  "name": "my-trade",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./build/web",
+    "binding": "ASSETS"
+  }
+}
