@@ -29,13 +29,13 @@ class BinanceApi {
 
   BinanceApi({
     this.restBase = 'https://fapi.binance.com',
-    this.wsBase = 'wss://fstream.binance.com/ws',
+    this.wsBase = 'wss://fstream.binance.com/market/ws',
     this.apiKey = '',
     this.apiSecret = '',
   });
 
   static const liveRest = 'https://fapi.binance.com';
-  static const liveWs = 'wss://fstream.binance.com/ws';
+  static const liveWs = 'wss://fstream.binance.com/market/ws';
   static const testRest = 'https://testnet.binancefuture.com';
   static const testWs = 'wss://fstream.binancefuture.com/ws';
 
