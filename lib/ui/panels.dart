@@ -997,7 +997,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
             style: mono(14),
             decoration: const InputDecoration(
                 labelText: 'https://your-worker.workers.dev',
-                helperText: 'Leave empty — when hosted, the app uses its own /live proxy'),
+                helperText: 'Leave empty — the app talks to Binance directly'),
             onChanged: (t) => widget.state.setProxy(t),
           ),
         ),

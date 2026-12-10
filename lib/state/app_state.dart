@@ -111,16 +111,9 @@ class AppState extends ChangeNotifier {
   }
 
   /// Live-price client for paper positions (honours the proxy).
-  /// Proxy base: the Settings value, else this site's own Pages Functions
-  /// proxy when hosted (not on localhost), else none.
-  String get _proxy {
-    final px = proxyUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    if (px.isNotEmpty) return px;
-    if (!kIsWeb) return '';
-    final h = Uri.base.host;
-    if (h.isEmpty || h == 'localhost' || h == '127.0.0.1') return '';
-    return Uri.base.origin;
-  }
+  /// Proxy base: only when set in Settings. Binance blocks Cloudflare's
+  /// server IPs, and allows CORS from browsers, so direct is the default.
+  String get _proxy => proxyUrl.trim().replaceAll(RegExp(r'/+$'), '');
 
   BinanceApi _paperData() {
     final px = _proxy;
