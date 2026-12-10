@@ -1,0 +1,12 @@
+{
+  "name": "Drew Trader",
+  "short_name": "Drew Trader",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0B0E11",
+  "theme_color": "#0B0E11",
+  "description": "Binance USDT-M futures assistant — scalp and swing.",
+  "orientation": "any",
+  "prefer_related_applications": false,
+  "icons": []
+}
