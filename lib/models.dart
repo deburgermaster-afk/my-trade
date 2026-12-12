@@ -305,3 +305,14 @@ class RiskSettings {
         swingTimeoutHours: (j['swingTimeoutHours'] as num?)?.toInt() ?? 72,
       );
 }
+
+/// TradFi perpetuals on Binance Futures (gold, silver, FX, stocks).
+const tradFiSymbols = {'XAUUSDT', 'XAGUSDT'};
+bool isTradFiSymbol(String s) => tradFiSymbols.contains(s);
+
+/// Name shown in the app: gold as XAUUSD, crypto without the USDT.
+String displaySymbol(String s) => switch (s) {
+      'XAUUSDT' => 'XAUUSD',
+      'XAGUSDT' => 'XAGUSD',
+      _ => s.replaceAll('USDT', ''),
+    };

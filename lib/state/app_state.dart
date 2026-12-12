@@ -30,7 +30,7 @@ class AppState extends ChangeNotifier {
 
   // ---- selection ----
   List<String> favourites = [
-    'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT'
+    'BTCUSDT', 'XAUUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT'
   ];
   String symbol = 'BTCUSDT';
   TradeMode mode = TradeMode.scalp;
@@ -233,10 +233,12 @@ class AppState extends ChangeNotifier {
         quoteVol = qv;
       } catch (_) {}
       if (seq != _loadSeq) return;
-      intel = IntelData()
-        ..news = intel.news
-        ..fearGreed = intel.fearGreed
-        ..fearGreedLabel = intel.fearGreedLabel;
+      intel = isTradFi
+          ? IntelData()
+          : (IntelData()
+            ..news = intel.news
+            ..fearGreed = intel.fearGreed
+            ..fearGreedLabel = intel.fearGreedLabel);
       _recompute();
       _startStream(seq);
       _loadIntel(seq); // fills in flow/derivatives/news, then redraws
@@ -255,6 +257,10 @@ class AppState extends ChangeNotifier {
   }
 
   String get base => symbol.replaceAll('USDT', '');
+
+  /// Gold, silver and other TradFi perps: crypto fear & greed and crypto
+  /// headlines say nothing about them, so they're left out of the signals.
+  bool get isTradFi => isTradFiSymbol(symbol);
 
   Future<void> _loadIntel(int seq) async {
     final period = mode == TradeMode.scalp ? '5m' : '1h';
@@ -279,7 +285,7 @@ class AppState extends ChangeNotifier {
         d.bids = b;
         d.asks = a;
       }),
-      safe(() async {
+      if (!isTradFi) safe(() async {
         final now = DateTime.now().millisecondsSinceEpoch;
         if (now - _newsAt > 10 * 60 * 1000 || _rawNews.isEmpty) {
           final (v, l) = await BinanceApi.fearGreed();
@@ -294,10 +300,15 @@ class AppState extends ChangeNotifier {
       }),
     ]);
     if (seq != _loadSeq) return;
-    if (d.fearGreed == null && intel.fearGreed != null) {
-      d.fearGreed = intel.fearGreed;
+    if (isTradFi) {
+      d.fearGreed = null;
+      d.news = [];
+    } else {
+      if (d.fearGreed == null && intel.fearGreed != null) {
+        d.fearGreed = intel.fearGreed;
+      }
+      d.news = IntelEngine.scoreNews(_rawNews, base);
     }
-    d.news = IntelEngine.scoreNews(_rawNews, base);
     d.fetchedAt = DateTime.now().millisecondsSinceEpoch;
     intel = d;
     _recompute();
@@ -672,6 +683,7 @@ class AppState extends ChangeNotifier {
         'state',
         jsonEncode({
           'favourites': favourites,
+          'xau': true,
           'symbol': symbol,
           'mode': mode.name,
           'interval': interval,
@@ -699,6 +711,10 @@ class AppState extends ChangeNotifier {
       if (raw != null) {
         final j = jsonDecode(raw) as Map<String, dynamic>;
         favourites = (j['favourites'] as List?)?.cast<String>() ?? favourites;
+        // One-time: add gold for people who saved favourites before it existed.
+        if (j['xau'] != true && !favourites.contains('XAUUSDT')) {
+          favourites = [...favourites.take(1), 'XAUUSDT', ...favourites.skip(1)];
+        }
         symbol = j['symbol'] ?? symbol;
         mode = TradeMode.values.byName(j['mode'] ?? 'scalp');
         interval = j['interval'] ?? interval;

@@ -88,7 +88,7 @@ class _Header extends StatelessWidget {
           autofocus: true,
           textCapitalization: TextCapitalization.characters,
           decoration: const InputDecoration(
-              labelText: 'e.g. ADAUSDT', hintText: 'USDT perpetual'),
+              labelText: 'e.g. ADAUSDT or XAUUSD', hintText: 'USDT perpetual'),
           onSubmitted: (v) => Navigator.pop(c, v),
         ),
         actions: [
@@ -103,6 +103,8 @@ class _Header extends StatelessWidget {
     );
     if (r == null || r.trim().isEmpty) return;
     var sym = r.trim().toUpperCase();
+    if (sym == 'XAUUSD' || sym == 'GOLD') sym = 'XAUUSDT';
+    if (sym == 'XAGUSD' || sym == 'SILVER') sym = 'XAGUSDT';
     if (!sym.endsWith('USDT')) sym = '${sym}USDT';
     if (state.rulesMap.isNotEmpty && !state.rulesMap.containsKey(sym)) {
       if (context.mounted) {
@@ -137,7 +139,7 @@ class _Header extends StatelessWidget {
                 children: [
                   for (final f in s.favourites)
                     TapText(
-                      label: f.replaceAll('USDT', ''),
+                      label: displaySymbol(f),
                       selected: f == s.symbol,
                       onTap: () => s.selectSymbol(f),
                       onLongPress: () => s.removeFavourite(f),
@@ -176,7 +178,7 @@ class _Header extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
           child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(s.symbol, style: mono(13, color: C.dim)),
+            Text(displaySymbol(s.symbol), style: mono(13, color: C.dim)),
             const SizedBox(width: 10),
             Text(s.lastPrice == 0 ? '—' : s.lastPrice.toStringAsFixed(s.decimals),
                 style: mono(24,
