@@ -4,7 +4,7 @@
 # published at /build-log.txt and the last known-good app code is built
 # instead, so the live site (and /research) keeps working.
 set -uo pipefail
-GOOD=1d4613f
+GOOD=1d4613fdeae107036717701b104313cc07f8a2bc
 if [ ! -x flutter/bin/flutter ]; then
   git clone https://github.com/flutter/flutter.git -b stable --depth 1 flutter
 fi
@@ -22,7 +22,7 @@ if flutter build web --release >> $LOG 2>&1; then
 else
   echo "RESULT: FAILED - building fallback $GOOD" >> $LOG
   cp -r web /tmp/web-new
-  git fetch --depth=20 origin "$GOOD" >> $LOG 2>&1 || git fetch --unshallow >> $LOG 2>&1 || true
+  git fetch --unshallow >> $LOG 2>&1 || true
   git checkout "$GOOD" -- lib pubspec.yaml >> $LOG 2>&1
   rm -rf web && cp -r /tmp/web-new web
   flutter pub get >> /dev/null 2>&1

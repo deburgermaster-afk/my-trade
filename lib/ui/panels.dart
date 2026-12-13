@@ -1165,7 +1165,7 @@ class SetupPanel extends StatefulWidget {
 }
 
 class _SetupPanelState extends State<SetupPanel> {
-  Bias? override;
+  Bias? sideOverride;
   bool limitEntry = false;
 
   void _copy(String v) {
@@ -1185,7 +1185,7 @@ class _SetupPanelState extends State<SetupPanel> {
     final dec = s.decimals;
     final r = s.rules;
     final noEdge = sug.bias == Bias.wait;
-    final side = override ??
+    final side = sideOverride ??
         (noEdge ? (sug.score >= 0 ? Bias.long : Bias.short) : sug.bias);
     final long = side == Bias.long;
     final entry = sug.entry;
@@ -1269,7 +1269,7 @@ class _SetupPanelState extends State<SetupPanel> {
           child: Text('What to enter in Binance → Futures → USDⓈ-M',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         ),
-        if (noEdge && override == null)
+        if (noEdge && sideOverride == null)
           Bullet('The signal says WAIT. This is the ${word.toLowerCase()} plan if '
               'you still want in — better to wait for LONG or SHORT.', color: C.accent),
         if (br.state != BreakerState.allowed) Bullet(br.message, color: C.down),
@@ -1281,7 +1281,7 @@ class _SetupPanelState extends State<SetupPanel> {
                   label: 'LONG',
                   color: C.up,
                   selected: long,
-                  onTap: () => setState(() => override = Bias.long)),
+                  onTap: () => setState(() => sideOverride = Bias.long)),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1289,7 +1289,7 @@ class _SetupPanelState extends State<SetupPanel> {
                   label: 'SHORT',
                   color: C.down,
                   selected: !long,
-                  onTap: () => setState(() => override = Bias.short)),
+                  onTap: () => setState(() => sideOverride = Bias.short)),
             ),
           ]),
         ),

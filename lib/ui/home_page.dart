@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models.dart';
 import '../state/app_state.dart';
@@ -163,6 +164,13 @@ class _Header extends StatelessWidget {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2)),
               ),
+            TapText(
+              label: 'RESEARCH',
+              selected: false,
+              color: C.accent,
+              onTap: () => launchUrl(Uri.base.resolve('/research'),
+                  webOnlyWindowName: '_self'),
+            ),
             SizedBox(
               width: kTap,
               height: kTap,
