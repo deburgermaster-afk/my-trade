@@ -20,16 +20,30 @@ function decode(s) {
     .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
 }
 
+async function rss(u) {
+  const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; my-trade/1.0)', 'Accept': 'application/rss+xml,text/xml,*/*' }, signal: AbortSignal.timeout(7000) });
+  if (!r.ok) throw new Error('rss ' + r.status);
+  const xml = await r.text();
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 15).map(m => {
+    const g = t => { const x = m[1].match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)); return x ? decode(x[1]) : ''; };
+    return { title: g('title'), link: g('link'), date: g('pubDate'), source: g('source') || new URL(u).hostname.replace('www.', '') };
+  }).filter(x => x.title);
+}
+
 async function news(url) {
   const q = (url.searchParams.get('q') || 'gold price').slice(0, 120);
-  const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q + ' when:2d')}&hl=en-AU&gl=AU&ceid=AU:en`;
-  const r = await fetch(rss, { headers: { 'User-Agent': 'Mozilla/5.0 my-trade' } });
-  const xml = await r.text();
-  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 15).map(m => {
-    const g = t => { const x = m[1].match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)); return x ? decode(x[1]) : ''; };
-    return { title: g('title'), link: g('link'), date: g('pubDate'), source: g('source') };
-  });
-  return J({ items });
+  const yq = { 'gold price': 'GC=F', 'silver price': 'SI=F', 'bitcoin price': 'BTC-USD', 'ethereum price': 'ETH-USD', 'solana price': 'SOL-USD' }[q];
+  const feeds = [
+    `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&qft=interval%3d%227%22`,
+    yq && `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(yq)}&region=US&lang=en-US`,
+    `https://news.google.com/rss/search?q=${encodeURIComponent(q + ' when:2d')}&hl=en-AU&gl=AU&ceid=AU:en`,
+  ].filter(Boolean);
+  const errs = [];
+  for (const f of feeds) {
+    try { const items = await rss(f); if (items.length) return J({ items, from: new URL(f).hostname }); errs.push(new URL(f).hostname + ': empty'); }
+    catch (e) { errs.push(new URL(f).hostname + ': ' + e.message); }
+  }
+  return J({ items: [], errors: errs });
 }
 
 async function ai(request, env) {
@@ -42,12 +56,18 @@ async function ai(request, env) {
     const r = await fetch('https://api.xkiro.com/v1/chat/completions', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: body.messages, temperature: 0.2, max_tokens: body.max_tokens || 900 }),
+      signal: AbortSignal.timeout(120000),
+      body: JSON.stringify({ model, messages: body.messages, temperature: 0.2, max_tokens: body.max_tokens || 3000 }),
     });
     const t = await r.text();
     if (r.ok) {
-      try { const d = JSON.parse(t); return J({ model, text: d.choices?.[0]?.message?.content || '' }); }
-      catch (e) { last = { status: 502, t }; continue; }
+      try {
+        const d = JSON.parse(t.trim());
+        const msg = d.choices?.[0]?.message || {};
+        const text = msg.content || msg.reasoning_content || '';
+        if (!d.error && text) return J({ model, text });
+        last = { status: 502, t: JSON.stringify(d.error || 'empty').slice(0, 300) }; continue;
+      } catch (e) { last = { status: 502, t: t.slice(0, 300) }; continue; }
     }
     last = { status: r.status, t: t.slice(0, 300) };
     if (r.status === 401 || r.status === 403) break;
